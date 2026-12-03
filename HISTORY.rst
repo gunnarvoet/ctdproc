@@ -28,7 +28,7 @@ New Features
   module. Amplitude and time constant come from ``ds.attrs["celltm"]``,
   default ``[0.03, 7.0]``. :func:`ctdproc.proc.run_profile` and
   :func:`ctdproc.proc.run_all` apply it after :func:`ctdproc.proc.phase_correct`.
-  (:commit:`c5a2bf7`)
+  (:pull:`67`)
 
 Breaking Changes
 ~~~~~~~~~~~~~~~~
@@ -40,7 +40,7 @@ Breaking Changes
   a JC299 deep yo-yo (1450 to 1900 m) the up profiles had read 0.0013 to
   0.0016 kg/m³ lighter than the down profiles around them; with the correction
   the offset is below 0.0002 kg/m³. Set ``ds.attrs["celltm"] = [0, 7]`` for
-  the previous values. (:commit:`c5a2bf7`)
+  the previous values. (:pull:`67`)
 
 Bug Fixes
 ~~~~~~~~~
