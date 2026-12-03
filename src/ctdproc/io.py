@@ -56,8 +56,10 @@ def add_default_proc_params(ds):
     spike thresholds for despiking (``spike_thresh_t``,
     ``spike_thresh_s``); glitch-correction thresholds
     (``diff_*``/``prod_*`` for p/t/c/s); the sinking-velocity threshold
-    used by :func:`ctdproc.proc.rmloops` (``wthresh``); and plotting
-    flags (``plot_spectra``, ``plot_path``).
+    used by :func:`ctdproc.proc.rmloops` (``wthresh``); the conductivity
+    cell thermal mass amplitude and time constant used by
+    :func:`ctdproc.proc.celltm` (``celltm``, ``[alpha, 1 / beta]`` in s); and
+    plotting flags (``plot_spectra``, ``plot_path``).
 
     Parameters
     ----------
@@ -80,6 +82,7 @@ def add_default_proc_params(ds):
     ds.attrs["diff_s"] = 1.0e-3
     ds.attrs["diff_p"] = 2.0
     ds.attrs["wthresh"] = 0.1
+    ds.attrs["celltm"] = [0.03, 7.0]
     ds.attrs["plot_spectra"] = 0
     ds.attrs["plot_path"] = ""
 

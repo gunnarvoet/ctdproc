@@ -23,9 +23,24 @@ History
 
 New Features
 ~~~~~~~~~~~~
+- :func:`ctdproc.proc.celltm` corrects conductivity for the thermal mass of
+  the conductivity cell with the recursive filter of Sea-Bird's CellTM
+  module. Amplitude and time constant come from ``ds.attrs["celltm"]``,
+  default ``[0.03, 7.0]``. :func:`ctdproc.proc.run_profile` and
+  :func:`ctdproc.proc.run_all` apply it after :func:`ctdproc.proc.phase_correct`.
+  (:pull:`67`)
 
 Breaking Changes
 ~~~~~~~~~~~~~~~~
+- Processed salinity and density change, since :func:`ctdproc.proc.run_profile`
+  now applies :func:`ctdproc.proc.celltm`. On ``BLT_Test_001.hex`` the mean of
+  ``s1`` and ``s2`` drops by 0.0012 on the downcast and rises by 0.0011 on the
+  upcast, ``sg1`` by -0.0010 and +0.0009 kg/m³. ``CT1`` changes by less than
+  3e-5 K. Two more ``s1`` samples on the downcast are NaN after despiking. In
+  a JC299 deep yo-yo (1450 to 1900 m) the up profiles had read 0.0013 to
+  0.0016 kg/m³ lighter than the down profiles around them; with the correction
+  the offset is below 0.0002 kg/m³. Set ``ds.attrs["celltm"] = [0, 7]`` for
+  the previous values. (:pull:`67`)
 
 Bug Fixes
 ~~~~~~~~~

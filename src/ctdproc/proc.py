@@ -15,6 +15,7 @@ __all__ = [
     "cleanup_ud",
     "split_updn",
     "phase_correct",
+    "celltm",
     "rmloops",
     "bincast",
     "wsink",
@@ -40,7 +41,7 @@ def run_all(ds):
     Run all standard processing steps on raw CTD time series.
 
     Applies, in order: :func:`cleanup`, :func:`split_updn`,
-    :func:`add_tcfit_default`, :func:`phase_correct`,
+    :func:`add_tcfit_default`, :func:`phase_correct`, :func:`celltm`,
     :func:`ctdproc.calcs.swcalcs`, :func:`rmloops`, and
     :func:`cleanup_ud` to each of the down- and up-cast.
 
@@ -134,6 +135,7 @@ def run_profile(ds, clean=True, tcfit=None):
     ds = ds.dropna("time", how="any")
     _check_phase_length(ds)
     ds = phase_correct(ds)
+    ds = celltm(ds)
     ds = calcs.swcalcs(ds)
     ds = rmloops(ds)
     ds = cleanup_ud(ds)
@@ -770,6 +772,61 @@ def phase_correct(ds):
             plt.savefig(ds.attrs["plot_path"], dpi=200)
 
     return out
+
+
+def celltm(ds):
+    """
+    Correct conductivity for the thermal mass of the conductivity cell.
+
+    The cell walls store heat. When the package crosses a temperature
+    gradient, the water in the cell is warmed or cooled by the walls and the
+    measured conductivity lags the conductivity of the water outside. The
+    salinity error has opposite signs on down and up casts. This is the
+    recursive filter of the CellTM module of Sea-Bird's SBE Data Processing,
+    applied to ``c1`` with ``t1`` and ``c2`` with ``t2``::
+
+        a = 2 alpha / (dt beta + 2)
+        b = 1 - 2 a / alpha
+        ctm[n] = -b ctm[n-1] + a dcdt (t[n] - t[n-1])
+        c[n] = c[n] + ctm[n]
+
+    with ``dcdt = 0.1 (1 + 0.006 (t - 20))`` (S/m per K), ``dt`` the sample
+    interval in seconds and ``1 / beta`` the time constant.
+
+    Parameters
+    ----------
+    ds : xarray.Dataset
+        Time series of one direction without NaN in ``t1``, ``t2``, ``c1``,
+        ``c2`` (``c`` in S/m), as :func:`run_profile` has it after
+        :func:`phase_correct`. The amplitude ``alpha`` and time constant
+        ``1 / beta`` (s) come from ``ds.attrs["celltm"]``, default
+        ``[0.03, 7.0]`` (the Sea-Bird values for a pumped SBE 4). An
+        ``alpha`` of 0 leaves conductivity unchanged.
+
+    Returns
+    -------
+    xarray.Dataset
+        Copy of ``ds`` with corrected ``c1`` and ``c2``.
+    """
+    alpha, beta_inv = ds.attrs.get("celltm", [0.03, 7.0])
+    ds = ds.copy()
+    if alpha == 0 or ds.sizes["time"] < 2:
+        return ds
+    dt = (
+        float(
+            np.median(np.diff(ds.time.values).astype("timedelta64[ns]").astype(float))
+        )
+        * 1e-9
+    )
+    a = 2 * alpha / (dt / beta_inv + 2)
+    b = 1 - 2 * a / alpha
+    for n in "12":
+        t = ds[f"t{n}"].values
+        dcdt = 0.1 * (1 + 0.006 * (t - 20))
+        x = np.r_[0.0, dcdt[1:] * np.diff(t)]
+        ctm = signal.lfilter([a], [1.0, b], x)
+        ds[f"c{n}"] = ds[f"c{n}"].copy(data=ds[f"c{n}"].values + ctm)
+    return ds
 
 
 def rmloops(ds):
