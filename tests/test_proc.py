@@ -60,7 +60,8 @@ def _pre_refactor_run_all(ds):
 
 
 def test_run_all_matches_the_pre_refactor_chain(lajit):
-    new = ctd.proc.run_all(lajit.copy(deep=True))
+    # the 0.2.0 chain has no cell thermal mass correction; switch it off
+    new = ctd.proc.run_all(lajit.copy(deep=True).assign_attrs(celltm=[0.0, 7.0]))
     old = _pre_refactor_run_all(lajit.copy(deep=True))
     for d in ("down", "up"):
         xr.testing.assert_equal(new[d], old[d])
@@ -235,15 +236,15 @@ def test_run_all_names_a_channel_with_no_sample_in_bounds():
 BLT_REFERENCE = {
     "down": {
         "n": 58624,
-        "nan": {"t1": 10413, "c1": 10413, "s1": 10399, "s2": 10397, "oxygen1": 10413},
+        "nan": {"t1": 10413, "c1": 10413, "s1": 10401, "s2": 10397, "oxygen1": 10413},
         "mean": {
             "p": 575.742599,
             "t1": 7.107426,
-            "s1": 34.251215,
-            "s2": 34.255514,
-            "CT1": 7.062551,
-            "SA1": 34.422868,
-            "sg1": 26.779401,
+            "s1": 34.249995,
+            "s2": 34.254257,
+            "CT1": 7.062575,
+            "SA1": 34.421642,
+            "sg1": 26.778429,
             "oxygen1": 1.014206,
         },
     },
@@ -253,11 +254,11 @@ BLT_REFERENCE = {
         "mean": {
             "p": 579.871483,
             "t1": 7.089075,
-            "s1": 34.245890,
-            "s2": 34.250272,
-            "CT1": 7.044358,
-            "SA1": 34.417521,
-            "sg1": 26.775393,
+            "s1": 34.247012,
+            "s2": 34.251369,
+            "CT1": 7.044336,
+            "SA1": 34.418649,
+            "sg1": 26.776269,
             "oxygen1": 1.032663,
         },
     },
@@ -342,3 +343,63 @@ def test_run_profile_takes_the_fit_range_from_its_tcfit_argument(lajit):
 def test_piece_too_short_for_the_default_fit_range_names_tcfit(lajit):
     with pytest.raises(ctd.proc.PieceTooShort, match="tcfit"):
         ctd.proc.run_profile(_shallow_piece(lajit), clean=False)
+
+
+def _celltm_loop(t, c, alpha, beta_inv, dt):
+    a = 2 * alpha / (dt / beta_inv + 2)
+    b = 1 - 2 * a / alpha
+    ctm = np.zeros_like(c)
+    for i in range(1, t.size):
+        dcdt = 0.1 * (1 + 0.006 * (t[i] - 20))
+        ctm[i] = -b * ctm[i - 1] + a * dcdt * (t[i] - t[i - 1])
+    return c + ctm
+
+
+def _celltm_piece(t):
+    n = t.size
+    time = np.datetime64("2026-12-03") + (np.arange(n) / 24 * 1e9).astype(
+        "timedelta64[ns]"
+    )
+    c = 3.0 + 0.1 * (t - t[0])
+    return xr.Dataset(
+        {
+            "t1": ("time", t),
+            "t2": ("time", t + 0.01),
+            "c1": ("time", c),
+            "c2": ("time", c + 0.001),
+        },
+        coords={"time": time},
+        attrs={"celltm": [0.03, 7.0]},
+    )
+
+
+def test_celltm_matches_the_sea_bird_recursion():
+    t = 10 + np.cumsum(np.random.default_rng(0).normal(0, 0.002, 2400))
+    ds = _celltm_piece(t)
+    out = ctd.proc.celltm(ds)
+    for n, dt in (("1", 0.0), ("2", 0.01)):
+        np.testing.assert_allclose(
+            out[f"c{n}"].values,
+            _celltm_loop(t + dt, ds[f"c{n}"].values, 0.03, 7.0, 1 / 24),
+            rtol=0,
+            atol=1e-12,
+        )
+    np.testing.assert_array_equal(
+        ds.c1.values, _celltm_piece(t).c1.values
+    )  # input not modified
+
+
+def test_celltm_lowers_conductivity_going_into_colder_water():
+    down = ctd.proc.celltm(_celltm_piece(np.linspace(10, 9, 2400)))
+    up = ctd.proc.celltm(_celltm_piece(np.linspace(9, 10, 2400)))
+    raw_down, raw_up = (
+        _celltm_piece(np.linspace(10, 9, 2400)),
+        _celltm_piece(np.linspace(9, 10, 2400)),
+    )
+    assert (down.c1 - raw_down.c1).values[-1] < 0
+    assert (up.c1 - raw_up.c1).values[-1] > 0
+
+
+def test_celltm_alpha_zero_is_a_no_op():
+    ds = _celltm_piece(np.linspace(10, 9, 240)).assign_attrs(celltm=[0.0, 7.0])
+    xr.testing.assert_identical(ctd.proc.celltm(ds), ds)

@@ -43,6 +43,7 @@ Phase correction
 
    ctdproc.proc.phase_correct
    ctdproc.proc.add_tcfit_default
+   ctdproc.proc.celltm
 
 Thermodynamic calculations
 --------------------------
